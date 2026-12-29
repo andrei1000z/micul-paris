@@ -1,0 +1,24 @@
+// Sunet generat în cod: motor, vânt, cauciucuri, sirenă, claxon și două posturi de radio
+import {clamp} from './base.js';
+let AC,A={},st=0,step=0,next=0;export const RADIO=['Radio oprit','Radio Dâmbovița','Lăutaru FM'];
+export function start(){if(AC){AC.resume();return}try{AC=new(self.AudioContext||webkitAudioContext)}catch(e){return}const m=A.m=AC.createGain();m.gain.value=.5;m.connect(AC.destination);const nb=A.nb=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate),d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+ const loop=(f,q,t)=>{const s=AC.createBufferSource(),b=AC.createBiquadFilter(),g=AC.createGain();s.buffer=nb;s.loop=true;b.type=t;b.frequency.value=f;b.Q.value=q;g.gain.value=0;s.connect(b).connect(g).connect(m);s.start();return{g,b}};A.city=loop(260,.4,'lowpass');A.wind=loop(420,.5,'lowpass');A.tyre=loop(900,3.5,'bandpass');A.scr=loop(2600,1.2,'bandpass');
+ const lp=AC.createBiquadFilter();lp.frequency.value=700;lp.connect(m);A.o=[.5,1,1.51].map((k,i)=>{const o=AC.createOscillator(),g=AC.createGain();o.type=i<2?'sawtooth':'triangle';g.gain.value=0;o.connect(g).connect(lp);o.start();return{o,g,k}});
+ const o=AC.createOscillator(),l=AC.createOscillator(),lg=AC.createGain(),g=AC.createGain();o.type='square';o.frequency.value=950;l.frequency.value=.55;lg.gain.value=330;l.connect(lg).connect(o.frequency);g.gain.value=0;const f=AC.createBiquadFilter();f.frequency.value=1500;o.connect(f).connect(g).connect(m);o.start();l.start();A.sir=g;
+ A.rad=AC.createGain();A.rad.gain.value=0;A.rad.connect(m);next=AC.currentTime+.1}
+export const burst=(v,f,d,t='lowpass')=>{if(!AC||v<.01)return;const s=AC.createBufferSource(),b=AC.createBiquadFilter(),g=AC.createGain(),n=AC.currentTime;s.buffer=A.nb;b.type=t;b.frequency.setValueAtTime(f,n);b.frequency.exponentialRampToValueAtTime(f*.2,n+d);g.gain.setValueAtTime(v,n);g.gain.exponentialRampToValueAtTime(.001,n+d);s.connect(b).connect(g).connect(A.m);s.start(n,Math.random());s.stop(n+d)};
+const tone=(f,t,d,v,ty,to=A.m,sl=0)=>{const o=AC.createOscillator(),g=AC.createGain();o.type=ty;o.frequency.setValueAtTime(f,t);if(sl)o.frequency.exponentialRampToValueAtTime(sl,t+d);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.008);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(to);o.start(t);o.stop(t+d+.02)};
+const nz=(t,d,v,f)=>{const s=AC.createBufferSource(),b=AC.createBiquadFilter(),g=AC.createGain();s.buffer=A.nb;b.type='highpass';b.frequency.value=f;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);s.connect(b).connect(g).connect(A.rad);s.start(t,Math.random());s.stop(t+d)};
+export const horn=(v=.2)=>{if(!AC)return;const t=AC.currentTime;tone(415,t,.45,v,'square');tone(523,t,.45,v*.8,'square')};
+export const ding=(up=1)=>{if(!AC)return;const t=AC.currentTime;(up?[660,880,1320]:[330,247]).forEach((f,i)=>tone(f,t+i*.09,.3,.16,'triangle'))};
+// un țiuit scurt de alarmă
+export const beep=(v,f=1900)=>{if(AC&&v>.005)tone(f,AC.currentTime,.16,v*.12,'square')};
+export const nextRadio=()=>{st=(st+1)%3;return RADIO[st]};
+// compoziții originale generate: un house lent și o melodie pe gamă orientală
+const mid=n=>440*2**((n-69)/12),L1=[0,3,7,10,12,10,7,3],CH=[45,41,48,43],SC=[62,63,66,67,69,70,73,74];let mel=4;
+function radio(){if(!A.rad)return;while(next<AC.currentTime+.18){const t=Math.max(next,AC.currentTime),s=step%16,bar=(step>>4)%4;if(st==1){const c=CH[bar];if(s%4==0)tone(120,t,.22,.55,'sine',A.rad,42);if(s%4==2)nz(t,.05,.12,8000);if(s%8==4)nz(t,.14,.2,1800);if(s%4!=0&&s%2==0||s==3)tone(mid(c),t,.17,.26,'sawtooth',A.rad);tone(mid(c+12+L1[(step*3)%8]),t,.13,.06,'square',A.rad);if(s==0)for(const k of [12,15,19,22])tone(mid(c+k),t,1.6,.05,'triangle',A.rad)}
+  if(st==2){if([0,6,10].includes(s))tone(130,t,.2,.5,'sine',A.rad,48);if([4,12,15].includes(s))nz(t,.09,.22,2600);if(s%2)nz(t,.03,.07,9000);if(s%4==0)tone(mid([38,38,43,45][bar]),t,.25,.26,'triangle',A.rad);if(s%4==2)for(const k of [0,4,7])tone(mid([50,50,55,57][bar]+k),t,.11,.05,'sawtooth',A.rad);
+   if(s%2==0&&Math.random()<.78){mel=clamp(mel+[-2,-1,-1,1,1,2][Math.random()*6|0],0,7);const f=mid(SC[mel]+12);if(s%8==6)tone(mid(SC[Math.min(7,mel+1)]+12),t,.06,.07,'sawtooth',A.rad);tone(f,t+(s%8==6?.06:0),.24,.09,'sawtooth',A.rad)}}
+  step++;next=t+(st==2?.152:.125)}}
+export function update(o){if(!AC)return;const n=AC.currentTime,set=(p,v)=>p.setTargetAtTime(v,n,.06),s=o.sp;set(A.city.g.gain,.05);set(A.wind.g.gain,Math.min(.4,s*s*.0004));A.wind.b.frequency.value=300+s*22;set(A.tyre.g.gain,o.drive?clamp((o.slip-1)*.09,0,.4):0);set(A.scr.g.gain,o.scr>2?.25:0);
+ const gear=s<9?s/9:s<18?(s-4)/14:s<30?(s-9)/21:Math.min(1.1,(s-14)/26),r=32+gear*78;A.o.forEach((q,i)=>{set(q.o.frequency,r*q.k*2);set(q.g.gain,o.drive?[.10,.05,.04][i]*(.55+.6*Math.abs(o.thr)):0)});set(A.sir.gain,o.sir*.09);set(A.rad.gain,o.drive&&st?.42:0);if(o.drive&&st)radio();else next=n+.05}

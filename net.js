@@ -1,0 +1,36 @@
+// Multiplayer: fiecare își simulează personajul și mașina și le trimite starea; ceilalți o interpolează cu 110 ms întârziere
+import * as T from 'three';
+import {Car,WR} from './car.js';
+import {lerp,clamp} from './base.js';
+import {SUITS} from './people.js';
+const R=(v,k=1000)=>Math.round(v*k)/k,V=(...a)=>new T.Vector3(...a),nums=(a,n)=>Array.isArray(a)&&a.length===n&&a.every(Number.isFinite),wrap=a=>((a+Math.PI)%6.28318+6.28318)%6.28318-Math.PI;
+const COL=['#3fa7ff','#ff7ad1','#7dff8a','#ffb03a','#b18bff','#4ff0e0','#ff6a55'],MAX=7;
+// Ceas comun: toți se iau după jucătorul cu id-ul cel mai mic, ca trenurile de metrou să fie aceleași peste tot.
+// w = ora trimisă minus ora mea la primire; cea mai mare valoare e cea cu întârzierea cea mai mică.
+export async function startNet(g){const room=await self.claude?.use?.('room');if(!room){g.status('Joci singur');return}
+ const O=new Map,crash=Car.prototype.crash;let myId=null,last=0,seq=0,hits=[],pv=[],pvSeq=0,carId=0,cur=null;
+ // loviturile mașinii mele, în coordonatele ei, ca tabla să se îndoaie la fel și la ceilalți
+ Car.prototype.crash=function(pt,n,sp,soft=1){if(this.net&&!this.remote)return;if(this===cur&&sp>=2.6){const q=this.q.clone().conjugate(),l=pt.clone().sub(this.p).applyQuaternion(q),d=n.clone().applyQuaternion(q);hits.push([++seq,R(l.x),R(l.y),R(l.z),R(d.x),R(d.y),R(d.z),R(sp,10),R(soft,100)]);if(hits.length>8)hits.shift()}return crash.call(this,pt,n,sp,soft)};
+ const tag=(t,c)=>{const e=document.createElement('canvas');e.width=256;e.height=64;const x=e.getContext('2d');x.font='700 38px "Barlow Condensed",sans-serif';x.textAlign='center';x.lineWidth=7;x.strokeStyle='#000a';x.strokeText(t,128,44);x.fillStyle=c;x.fillText(t,128,44);const m=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(e),depthTest:false,fog:false,transparent:true}));m.renderOrder=9;return m};
+ const dropCar=o=>{if(!o.car)return;g.scene.remove(o.car.g);const i=g.cars.indexOf(o.car);if(i>=0)g.cars.splice(i,1);o.car=null};
+ const drop=id=>{const o=O.get(id);if(!o)return;O.delete(id);dropCar(o);g.scene.remove(o.man.root);if(o.tag){g.scene.remove(o.tag);o.tag.material.map.dispose();o.tag.material.dispose()}};
+ function read(p){const s=p.presence;if(!s||!Number.isFinite(s.t)||!nums(s.p,7))return;let o=O.get(p.peer);if(!o){if(O.size>=MAX)return;const used=new Set([...O.values()].map(o=>o.col)),col=COL.find(c=>!used.has(c))||COL[0];o={buf:[],off:null,seen:0,pv:0,pn:null,col,man:g.actor(),mp:V(),my:0,sit:0,v:0};O.set(p.peer,o);g.say((typeof s.nm=='string'?s.nm.slice(0,14):'Un jucător')+' a intrat în oraș',3)}
+  const now=performance.now(),L=o.buf[o.buf.length-1];if(!L||s.t>L.t){const d=now-s.t;o.off=o.off==null||Math.abs(d-o.off)>3000?d:Math.min(d,o.off+.15);o.buf.push({t:s.t,p:s.p,c:nums(s.c,14)?s.c:null});if(o.buf.length>14)o.buf.shift()}
+  if(Number.isFinite(s.w)){const w=s.w-Date.now();o.w=o.w==null||Math.abs(w-o.w)>5000?w:Math.max(w,o.w-.05)}o.mt=nums(s.mt,5)?s.mt:null;
+  const nm=String(s.nm||'Jucător').slice(0,14);if(nm!==o.nm){o.nm=nm;if(o.tag)g.scene.remove(o.tag);o.tag=tag(nm,o.col);g.scene.add(o.tag)}
+  if(Number.isInteger(s.su)&&s.su!==o.su&&s.su>=0&&s.su<SUITS.length){o.su=s.su;o.man.suit(s.su)}
+  const k=s.k;if(Array.isArray(k)&&s.c&&Number.isFinite(k[0])&&/^#[0-9a-f]{6}$/i.test(k[3])){const key=[k[0],k[1]?1:0,clamp(k[2]|0,0,2),k[3]].join();if(key!==o.key){dropCar(o);o.key=key;o.seen=0;const c=o.car=g.newCar(k[3],k[1]?1:0,clamp(k[2]|0,0,2));c.show();c.net=true}}else if(!s.c){dropCar(o);o.key=null}
+  if(o.car&&Array.isArray(s.h))for(const h of s.h.slice(0,8))if(nums(h,9)&&h[0]>o.seen){o.seen=h[0];const c=o.car,n=V(h[4],h[5],h[6]);if(n.lengthSq()<.1)continue;crash.call(c,V(clamp(h[1],-3,3),clamp(h[2],-2,2),clamp(h[3],-3,3)).applyQuaternion(c.q).add(c.p),n.normalize().applyQuaternion(c.q),clamp(h[7],0,45),clamp(h[8],0,1.5))}
+  if(Number.isFinite(s.pn)&&s.pn!==o.pn){if(o.pn!=null)o.man.punch();o.pn=s.pn}
+  if(Array.isArray(s.pv))for(const h of s.pv.slice(0,5))if(Array.isArray(h)&&Number.isFinite(h[0])&&h[0]>o.pv){const first=o.pv===0&&o.buf.length<2;o.pv=h[0];if(!first&&h[1]===myId&&o.mp.distanceTo(g.mp)<4)g.hurt(9,o.nm)}}
+ let on=!room.onConnection;const count=()=>{const n=O.size;g.status(!on?'Se conectează…':n?`Conectat cu ${n==1?'un prieten':n+' prieteni'}`:'Online. Trimite linkul și jucați împreună')};
+ room.onPeers(ch=>{for(const p of ch.left||[])drop(p.peer);for(const p of ch.peers){if(p.sameTab)myId=p.peer;else if(p.kind==='viewer')read(p)}count()},()=>{for(const k of [...O.keys()])drop(k);g.status('Joci singur')});room.onConnection?.(v=>{on=v;count()});count();
+ const qa=new T.Quaternion,qb=new T.Quaternion;
+ g.net={clock(){if(!O.size||!myId)return null;let b=myId,w=0;for(const [id,o] of O)if(id<b&&o.w!=null){b=id;w=o.w}return w},list:()=>[...O.values()].map(o=>({x:o.mp.x,z:o.mp.z,col:o.col,loc:o.man.root.position})),
+  hit(mp){let b=null,m=1.7;for(const [id,o] of O){const d=o.mp.distanceTo(mp);if(o.sit<.3&&d<m){m=d;b=id}}if(!b)return false;pv.push([++pvSeq,b]);if(pv.length>5)pv.shift();return true},
+  update(){const now=performance.now();if(now-last>40){last=now;const m=g.state(),c=m.car;if(c!==cur){cur=c;hits=[];carId++}room.presence({t:R(now,1),p:[R(m.x),R(m.y),R(m.z),R(m.yaw),R(m.v,100),R(m.sit),R(m.fall,100)],c:c?[R(c.p.x),R(c.p.y),R(c.p.z),R(c.q.x,1e4),R(c.q.y,1e4),R(c.q.z,1e4),R(c.q.w,1e4),R(c.v.x,100),R(c.v.y,100),R(c.v.z,100),R(c.steer),R(c.brk,100),R(c.thr,100),R(c.door||0,100)]:null,k:c?[carId,c.sedan,c.liv,'#'+c.mat.color.getHexString()]:null,h:hits,pn:g.pn,pv,nm:m.name,su:m.su,w:Date.now(),mt:m.mt}).catch(()=>{})}
+   for(const o of O.values()){const B=o.buf;if(!B.length)continue;const tt=now-o.off-110;let i=B.length-1;while(i>0&&B[i].t>tt)i--;const a=B[i],b=B[i+1],k=b?clamp((tt-a.t)/(b.t-a.t),0,1):0,ex=b?0:clamp((tt-a.t)/1000,0,.25),P=a.p,Q=b?b.p:P;
+    o.mp.set(lerp(P[0],Q[0],k),lerp(P[1],Q[1],k),lerp(P[2],Q[2],k));o.my=P[3]+wrap(Q[3]-P[3])*k;o.v=clamp(P[4],0,8);o.sit=clamp(lerp(P[5],Q[5],k),0,1);o.man.fall=clamp(P[6],0,1);
+    const c=o.car,A=a.c;if(c&&A){const D=b?.c||A,l=j=>lerp(A[j],D[j],k);c.v.set(l(7),l(8),l(9));c.p.set(l(0),l(1),l(2)).addScaledVector(c.v,ex);c.q.copy(qa.set(A[3],A[4],A[5],A[6])).slerp(qb.set(D[3],D[4],D[5],D[6]),k).normalize();c.steer=clamp(l(10),-1,1);c.brk=A[11];c.thr=A[12];c.w.set(0,0,0);c.up.set(0,1,0).applyQuaternion(c.q);c.fw.set(0,0,1).applyQuaternion(c.q);c.sp=c.v.dot(c.fw);for(const w of c.wh){w.sp=c.sp/WR;w.on=0;w.slip=0;w.len=.1}if(Math.abs(A[13]-(c.door||0))>.01)c.setDoor(clamp(A[13],0,1));if(o.sit>.6)o.mp.copy(c.p)}}},
+  pose(dt,cam){for(const o of O.values()){const r=o.man.root,c=o.car,d=cam.position.distanceTo(o.mp);r.visible=d<220;o.man.lod(d);if(!r.visible){if(o.tag)o.tag.visible=false;continue}const s=c?o.sit:0;o.man.sit=s;r.position.copy(o.mp);if(o.mt&&s<.1)g.place(o.mt,r.position);if(s>.6)r.position.y=0;r.quaternion.setFromAxisAngle(V(0,1,0),o.my);if(s>0){c.g.updateMatrixWorld(true);const t=c.in.localToWorld(V(.38,.02,-.36));r.position.lerp(t,s);r.quaternion.slerp(c.q,s)}o.man.update(dt,s>.3?0:o.v,o.mp.y>.15&&s<.1);if(s>0)o.man.drive(c,s*s);
+    if(o.tag){o.tag.position.set(o.mp.x,(s>.5?2.3:o.mp.y+2.12),o.mp.z);const z=clamp(d*.075,.5,14);o.tag.scale.set(z*2,z*.5,1);o.tag.visible=d>2.5}}}}}
