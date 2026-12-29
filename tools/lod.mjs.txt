@@ -1,0 +1,18 @@
+// Face variantele ușoare ale personajelor (lod.json). Se rulează numai când se schimbă modelele p*.json.
+// Rulare: npm i meshoptimizer, apoi: cp tools/lod.mjs.txt /tmp/lod.mjs && node /tmp/lod.mjs <folderul jocului> <calea spre node_modules>
+// Simplificarea păstrează vârfurile originale, deci lod.json are doar liste de triunghiuri, fără geometrie nouă.
+import fs from 'fs';import {pathToFileURL} from 'url';
+const [,,D,N]=process.argv,{MeshoptSimplifier:M}=await import(pathToFileURL(N+'/meshoptimizer/index.js'));await M.ready;
+const out={},b64=a=>Buffer.from(new Uint16Array(a).buffer).toString('base64');
+for(let k=0;k<6;k++){
+ const b=Buffer.from(JSON.parse(fs.readFileSync(`${D}/p${k}.json`)).glb,'base64'),n=b.readUInt32LE(12),j=JSON.parse(b.subarray(20,20+n)),bin=b.subarray(28+n);
+ const acc=i=>{const a=j.accessors[i],v=j.bufferViews[a.bufferView],C={5121:Uint8Array,5123:Uint16Array,5125:Uint32Array,5126:Float32Array}[a.componentType],z={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a.type],o=(v.byteOffset||0)+(a.byteOffset||0);return new C(bin.buffer.slice(bin.byteOffset+o,bin.byteOffset+o+a.count*z*C.BYTES_PER_ELEMENT))};
+ const P=j.meshes[0].primitives,pos=acc(P[0].attributes.POSITION),nor=acc(P[0].attributes.NORMAL),uv=acc(P[0].attributes.TEXCOORD_0),S={};
+ for(const p of P)(S[j.materials[p.material].name.split('_').pop()]??=[]).push(...acc(p.indices));
+ const at=new Float32Array(pos.length/3*5);for(let i=0;i<pos.length/3;i++){at.set(nor.subarray(i*3,i*3+3),i*5);at.set(uv.subarray(i*2,i*2+2),i*5+3)}
+ // „Prune” taie bucățile izolate; dacă ia și capul (păr creț, plasă ruptă), se reia fără el
+ const cut=(m,r,e)=>{const I=new Uint32Array(S[m]),n=Math.floor(I.length*r/3)*3,go=f=>M.simplifyWithAttributes(I,pos,3,at,5,[.4,.4,.4,1.5,1.5],null,n,e,f)[0],a=go(['Prune']);return a.length>n*.5?a:go([])};
+ out[k]={};const log=[];
+ for(const [m,r1,r2] of [['body',.3,.07],['head',.28,.05]]){const a=cut(m,r1,.05),c=cut(m,r2,.25);out[k][m]=[b64(a),b64(c)];log.push(m,S[m].length/3,a.length/3,c.length/3)}
+ console.log('p'+k,...log)}
+fs.writeFileSync(D+'/lod.json',JSON.stringify(out));

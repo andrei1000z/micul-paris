@@ -1,0 +1,82 @@
+// Robotul: joacă singur, numai cu tastele și butonul de acțiune, ca un jucător. E încărcat de robot.py.txt, nu face parte din joc.
+// Raportează misiunile terminate, locurile unde s-a blocat, cadrele lente, erorile și valorile stricate.
+self.Robot=class{
+ constructor(){const G=self.G;this.t=0;this.log=[];this.stuck=[];this.ms=[];this.path=null;this.hist=[];this.back=0;this.tries=0;this.km=0;this.img={tri:0,apeluri:0,unde:''};this.cars=0;this.gone=new Map;this.last=null;G.pickQ(0);G.gov.auto=false}
+ say(...a){this.log.push([Math.round(this.t),...a])}
+ get P(){return G.me&&G.mode!='enter'&&G.mode!='in'?G.me.p:G.mp}
+ keys(o={}){for(const k of ['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft'])G.K[k]=o[k]?1:0}
+ // un pas de joc; din când în când lasă pagina să respire, ca să meargă și cronometrele reale
+ async step(){const t=performance.now();G.update(1/30);const d=performance.now()-t;this.ms.push(d);this.t+=1/30;if(this.ms.length%450==0)this.look();if(this.ms.length%600==0)await new Promise(r=>setTimeout(r,0));while(G.over)await new Promise(r=>setTimeout(r,100));
+  const p=this.P;if(!isFinite(p.x+p.y+p.z)||p.y<-3||p.y>6)throw Error('poziție stricată '+[p.x,p.y,p.z]);if(this.last){const m=Math.hypot(p.x-this.last.x,p.z-this.last.z);if(m<5)this.km+=m/1000}this.last={x:p.x,z:p.z}}
+ // cât costă imaginea acolo unde a ajuns
+ look(){const p=this.P,r=G.ren,c=G.cam,a=this.t;c.position.set(p.x,3,p.z);c.up.set(0,1,0);c.lookAt(p.x+Math.sin(a)*9,3,p.z+Math.cos(a)*9);G.cull();r.shadowMap.needsUpdate=true;r.info.autoReset=false;r.info.reset();r.setRenderTarget(null);r.render(G.scene,c);const t=r.info.render.triangles,n=r.info.render.calls;r.info.autoReset=true;if(t>this.img.tri)Object.assign(this.img,{tri:t,unde:this.where()});this.img.apeluri=Math.max(this.img.apeluri,n)}
+ // s-a mișcat în ultimele secunde?
+ still(sec,m){const p=this.P,h=this.hist;h.push([this.t,p.x,p.z]);while(h.length&&this.t-h[0][0]>sec)h.shift();return h.length>sec*28&&h.every(q=>Math.hypot(q[1]-p.x,q[2]-p.z)<m)}
+ async wait(s){this.keys();for(let i=0;i<s*30;i++)await this.step()}
+ // merge pe jos până la r metri; dacă dă de un zid, ocolește
+ async walk(to,r=1.2,max=40){const t0=this.t;let side=0,sg=1;this.hist=[];while(this.t-t0<max){const g=typeof to=='function'?to():to;if(!g)return false;const p=G.mp,d=Math.hypot(g.x-p.x,g.z-p.z);if(G.mode!='walk')return false;if(d<r){this.keys();return true}
+   if(this.still(1.2,.5)){side=1.3;sg*=-1;this.hist=[]}side-=1/30;G.yaw=Math.atan2(g.x-p.x,g.z-p.z)+(side>0?sg*1.2:0);this.keys({KeyW:1,ShiftLeft:d>5});await this.step()}
+  this.keys();return false}
+ bad(c){return c.off||c.net||c.dmg>=.8||c.liv==2||c.up.y<.7||(this.gone.get(c)||0)>this.t}
+ // ia cea mai apropiată mașină
+ async car(want){for(let k=0;k<10;k++){for(let i=0;i<200&&G.mode!='walk'&&G.mode!='drive'||G.stun>0&&i<200;i++)await this.step();await this.step();if(G.mode=='drive'&&(!want||G.me===want))return true;const p=G.mp;let c=want;if(!c)c=G.cars.filter(c=>!this.bad(c)&&c.v.length()<9&&Math.hypot(c.p.x-p.x,c.p.z-p.z)<70).sort((a,b)=>a.p.distanceTo(p)-b.p.distanceTo(p))[0];
+   if(!c){// nimic la vedere: merge spre cea mai apropiată mașină parcată
+    const L=G.chunks.around(p.x,p.z,220).flatMap(c=>c.parked).filter(q=>!q.car&&(this.gone.get(q)||0)<this.t).sort((a,b)=>Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z)),q=L[0];if(q){this.gone.set(q,this.t+40);await this.walk(()=>q.car?null:q,3,60);continue}
+    const e=G.nearEdge(p.x,p.z),o=G.onEdge(e,1,Math.max(e.a.r+4,Math.min(e.L-e.b.r-4,(p.x-e.a.x)*e.tx+(p.z-e.a.z)*e.tz+45)),e.hw+1.6);await this.walk(o,2,25);continue}
+   // la ușa șoferului
+   const at=()=>c.off?null:{x:c.p.x+c.fw.z*1.6,z:c.p.z-c.fw.x*1.6};if(!await this.walk(at,1.4,18)&&G.mp.distanceTo(c.p)>3.4){this.gone.set(c,this.t+60);continue}
+   this.keys();G.act();if(!G.me){await this.wait(.5);this.gone.set(c,this.t+20);continue}for(let i=0;i<150&&G.mode!='drive';i++)await this.step();if(G.mode=='drive'){this.cars++;return true}}
+  this.say('nu găsesc mașină',this.where(),G.mode);return G.mode=='drive'}
+ where(){const p=this.P,e=G.nearEdge(p.x,p.z);return e.name+' '+Math.round(p.x)+','+Math.round(p.z)}
+ async out(){if(!G.me)return;for(let i=0;i<200&&G.me&&G.me.v.length()>1.5;i++){this.keys({KeyS:G.me.sp>0?1:0,KeyW:G.me.sp<-1?1:0});await this.step()}this.keys();G.act();for(let i=0;i<120&&G.me;i++)await this.step()}
+ // punctele drumului până la țintă, pe banda din dreapta
+ route(g){const p=this.P,e=G.nearEdge(p.x,p.z),ge=G.nearEdge(g.x,g.z),ps=(p.x-e.a.x)*e.tx+(p.z-e.a.z)*e.tz,gs=Math.max(ge.a.r,Math.min(ge.L-ge.b.r,(g.x-ge.a.x)*ge.tx+(g.z-ge.a.z)*ge.tz)),L=[],lat=e=>e.med+Math.min(e.hw-e.med-1.6,e.hw<6?2.5:3);
+  const lane=(e,dir,s0,s1)=>{for(let s=s0;s<s1;s+=8){const o=G.onEdge(e,dir,s,lat(e));L.push({x:o.x,z:o.z})}};
+  if(e===ge){const dir=gs>ps?1:-1,a=dir>0?ps:e.L-ps,b=dir>0?gs:e.L-gs;lane(e,dir,a+6,b);const o=G.onEdge(e,dir,b,lat(e));L.push({x:o.x,z:o.z,end:1});return L}
+  let n=null,m=1e9;for(const [q,s] of [[e.a,ps],[e.b,e.L-ps]])for(const [w,t] of [[ge.a,gs],[ge.b,ge.L-gs]]){const d=s+q.d.get(w)+t;if(d<m){m=d;n=[q,w]}}
+  let q=n[0],from=e,guard=0;lane(e,e.b===q?1:-1,(e.b===q?ps:e.L-ps)+6,e.L-q.r);
+  while(q!==n[1]&&guard++<80){const x=q.e.reduce((b,x)=>{const d=x.L+G.other(x,q).d.get(n[1]);return !b||d<b[1]?[x,d]:b},null)[0];L.push({x:q.x+(x.tx*(x.a===q?1:-1))*4,z:q.z+(x.tz*(x.a===q?1:-1))*4,j:1});const dir=x.a===q?1:-1,z=G.other(x,q);lane(x,dir,q.r+2,x.L-z.r);from=x;q=z}
+  L.push({x:q.x,z:q.z,j:1});const dir=ge.a===q?1:-1,b=dir>0?gs:ge.L-gs;lane(ge,dir,q.r+2,b);const o=G.onEdge(ge,dir,b,lat(ge));L.push({x:o.x,z:o.z,end:1});return L}
+ // conduce până la r metri de țintă. until() poate opri mai devreme
+ async drive(g,{r=9,max=260,fast=15,until,rush=false}={}){const t0=this.t;let L=this.route(g),fails=0,avoid=0,side=1;this.hist=[];
+  while(this.t-t0<max){if(until?.())return true;const c=G.me;if(!c||G.mode!='drive')return false;if(c.dmg>=.95||c.up.y<.4){this.say('mașina nu mai merge',this.where());return false}
+   if(Math.hypot(g.x-c.p.x,g.z-c.p.z)<r)return true;
+   const v=Math.max(0,c.sp);while(L.length>1&&(Math.hypot(L[0].x-c.p.x,L[0].z-c.p.z)<4+v*.45||(L[0].x-c.p.x)*c.fw.x+(L[0].z-c.p.z)*c.fw.z<0&&Math.hypot(L[0].x-c.p.x,L[0].z-c.p.z)<13))L.shift();
+   if(L.length==1&&Math.hypot(L[0].x-c.p.x,L[0].z-c.p.z)<5+v*.3){if(r>8)return true;L=[{x:g.x,z:g.z,end:1}];rush=false}// ultimii metri: drept spre țintă, chiar dacă e pe partea cealaltă
+   if(Math.hypot(L[0].x-c.p.x,L[0].z-c.p.z)>45)L=this.route(g);
+   const dx=L[0].x-c.p.x,dz=L[0].z-c.p.z;let an=Math.atan2(c.fw.z*dx-c.fw.x*dz,c.fw.x*dx+c.fw.z*dz),want=fast;
+   // frânează înainte de viraj și în spatele celor din față; după o vreme îi depășește
+   for(let i=0;i<Math.min(6,L.length-1);i++){const a=Math.atan2(L[i+1].x-L[i].x,L[i+1].z-L[i].z)-Math.atan2(c.fw.x,c.fw.z),b=Math.abs(Math.atan2(Math.sin(a),Math.cos(a)));if(b>.5)want=Math.min(want,Math.sqrt(36+7*Math.hypot(L[i].x-c.p.x,L[i].z-c.p.z)))}
+   if(L.length<4)want=Math.min(want,3+Math.hypot(L.at(-1).x-c.p.x,L.at(-1).z-c.p.z)*.35);if(Math.abs(an)>.6)want=Math.min(want,6);
+   let block=null;const seen=(x,z,w,k)=>{const ex=x-c.p.x,ez=z-c.p.z,f=ex*c.fw.x+ez*c.fw.z,s=ex*c.fw.z-ez*c.fw.x;if(f>0&&f<7+v*1.1&&Math.abs(s)<w&&(!block||f<block.f))block={f,s,k}};
+   for(const k of G.cars)if(k!==c&&!k.off)seen(k.p.x,k.p.z,2.1,k.v.dot(c.fw));for(const t of G.trams)for(const k of [-12,-6,0,6,12])seen(t.x+t.tx*k,t.z+t.tz*k,2.4,t.v.dot(c.fw));for(const p of G.peds)if(!p.off&&!p.cop)seen(p.p.x,p.p.z,1.5,0);
+   if(block&&rush){want=Math.min(want,Math.max(0,block.k)+7+Math.max(0,block.f-5)*.5);if(block.f<26)an+=(block.s>0?-1:1)*Math.min(.4,3/block.f)}
+   else if(block){want=Math.min(want,Math.max(0,block.k)+Math.max(0,block.f-6)*.6);if(v<1.5&&block.f<9)avoid+=1/30}else avoid=Math.max(0,avoid-1/60);
+   if(avoid>2.5&&block){an+=(block.s>0?-1:1)*.55;want=4}
+   if(this.back>0){this.back-=1/30;this.keys({KeyS:1,KeyA:side<0,KeyD:side>0})}
+   else{if(this.still(5,1.2)){fails++;side=an>0?1:-1;this.back=1.6+fails*.4;this.hist=[];if(fails>=3){if(!this.stuck.some(s=>Math.hypot(s.x-c.p.x,s.z-c.p.z)<15))this.stuck.push({x:Math.round(c.p.x),z:Math.round(c.p.z),unde:this.where(),spre:[Math.round(L[0].x),Math.round(L[0].z)],in_fata:block?'mașină sau om':'nimic'});if(fails>=5)return false}if(fails>1)L=this.route(g)}
+    this.keys({KeyA:an>.05,KeyD:an<-.05,KeyW:c.sp<want-.4,KeyS:c.sp>want+2})}
+   if(v>6)fails=Math.max(0,fails-.01);await this.step()}
+  this.keys();this.say('prea mult timp pe drum',this.where());return false}
+ // ajunge la un loc: pe jos dacă e aproape, altfel cu mașina
+ async go(g,r,car,until){for(let k=0;k<6;k++){const p=this.P,d=Math.hypot(g.x-p.x,g.z-p.z);if(until?.())return true;
+   if(car){if(G.mode!='drive'&&!await this.car(car===true?null:car))continue;if(await this.drive(g,{r:r-1,until,fast:23,rush:!!G.mission.left})&&(until?.()||Math.hypot(g.x-this.P.x,g.z-this.P.z)<r))return true;if(G.me&&(G.me.dmg>=.9||G.me.up.y<.5)&&car===true){this.gone.set(G.me,1e9);await this.out()}continue}
+   if(d<45||G.mode=='walk'&&d<75){if(G.me)await this.out();if(await this.walk(g,Math.min(r-.5,2.2),60))return true}
+   else{if(G.mode!='drive'&&!await this.car())continue;const ok=await this.drive(g,{r:16,until,fast:G.mission.left?21:15,rush:!!G.mission.left});if(until?.())return true;if(!ok&&G.me){this.gone.set(G.me,1e9)}await this.out()}}
+  return !!until?.()}
+ // scapă de poliție: gonește spre capătul cel mai îndepărtat al orașului
+ async flee(max=420){const t0=this.t;while(G.wanted&&this.t-t0<max){await this.step();if(G.mode!='drive'){const c=G.pool.concat(G.traf).filter(c=>!this.bad(c));if(!c.length||!await this.car())await this.walk({x:G.mp.x+30,z:G.mp.z+10},3,5);continue}
+   const cop=G.cops.filter(c=>!c.off&&c.cop).sort((a,b)=>a.p.distanceTo(this.P)-b.p.distanceTo(this.P))[0]?.p||this.P;const N=G.nodeList.filter(n=>n.e.length>1&&Math.hypot(n.x-this.P.x,n.z-this.P.z)<900).sort((a,b)=>Math.hypot(b.x-cop.x,b.z-cop.z)-Math.hypot(a.x-cop.x,a.z-cop.z)),n=N[Math.floor(Math.random()*4)];
+   if(!await this.drive({x:n.x,z:n.z},{r:25,max:60,fast:27,rush:true,until:()=>!G.wanted})&&G.me&&(G.me.dmg>.8||G.me.up.y<.5))await this.out()}return !G.wanted}
+ async mission(){const M=G.mission,n0=G.mi,HQ=G.at('univ','cv1',62,2.6),m=G.MS[n0],t0=this.t;
+  if(G.wanted)await this.flee();if(!await this.go(HQ,2.6))return{misiune:m.n,ok:false,de_ce:'nu ajung la Nea Costel, '+this.where()};this.keys();await this.wait(.3);if(!M.cur)G.act();if(!M.cur)return{misiune:m.n,ok:false,de_ce:'nu pornește misiunea'};
+  let et='',st=0,vit=0;while(M.cur&&this.t-t0<900){const i=M.i,s=M.cur.st[i];et=s.t;st=this.t;await this.step();const past=()=>!M.cur||M.i!==i;
+   if(s.steal){if(!await this.go(M.car0.p,14,false,past)&&!past()&&G.mp.distanceTo(M.car0.p)>30)break;if(!past()){if(G.me&&G.me!==M.car0)await this.out();await this.car(M.car0);if(!past())break}}
+   else if(s.lose)await this.flee(300);
+   else await this.go(s.go,s.r,s.car==2?M.car0:!!s.car,past);
+   if(!past()&&this.t-t0>600)break}
+  this.keys();const ok=G.mi>n0;const o={misiune:m.n,ok,secunde:Math.round(this.t-t0)};if(!ok){o.de_ce=M.cur?'rămas la: '+M.cur.st[M.i].t+' ('+this.where()+')':'pierdută la „'+et+'”, după '+Math.round(this.t-st)+' s: '+document.getElementById('msg').textContent+' ('+this.where()+')';M.fail()}return o}
+ // plimbare prin tot orașul
+ async tour(keys){let ok=0;const rau=[];for(const k of keys){if(G.wanted)await this.flee(120);const n=G.nodes[k];let done=false;for(let i=0;i<3&&!done;i++){if(G.mode!='drive'&&!await this.car())continue;done=await this.drive({x:n.x,z:n.z},{r:22,max:300,fast:17});if(!done&&G.me&&(G.me.dmg>.8||G.me.up.y<.5)){this.gone.set(G.me,1e9);await this.out()}}if(done)ok++;else rau.push(k)}return{ajuns:ok,din:keys.length,ratate:rau}}
+ report(){const s=this.ms.slice().sort((a,b)=>a-b);return{minute_jucate:Math.round(this.t/60),km:+this.km.toFixed(1),masini:this.cars,logica_p50:+s[s.length>>1].toFixed(2),logica_p99:+s[s.length*.99|0].toFixed(2),logica_max:+s.at(-1).toFixed(1),imagine:this.img,geometrii:G.ren.info.memory.geometries,texturi:G.ren.info.memory.textures,blocaje:this.stuck,jurnal:this.log.slice(0,25)}}
+};

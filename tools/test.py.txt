@@ -1,0 +1,131 @@
+# Test automat Micul Paris. Rulare: python3 test.py.txt <folderul jocului> [captura.png]
+# Are nevoie de: playwright + chromium și, în /tmp/mp-npm: npm i three@0.160.0 peerjs@1.5.4
+import sys,threading,http.server,json
+from playwright.sync_api import sync_playwright
+D=sys.argv[1];N='/tmp/mp-npm/node_modules/';SHOT=sys.argv[2] if len(sys.argv)>2 else '/tmp/mp.png'
+class H(http.server.SimpleHTTPRequestHandler):
+    def __init__(s,*a,**k): super().__init__(*a,directory=D,**k)
+    def log_message(s,*a): pass
+H.extensions_map['.js']='text/javascript'
+S=http.server.ThreadingHTTPServer(('127.0.0.1',0),H);threading.Thread(target=S.serve_forever,daemon=True).start();P=S.server_address[1];err=[]
+MIS="""()=>{document.getElementById('go').click();const out=[],step=n=>{for(let i=0;i<n;i++)G.update(1/30)},M=G.mission;step(3);
+for(let k=0;k<G.MS.length;k++){let gd=0;while(G.wanted&&gd++<4000){G.tele(-300,900);if(G.me)G.me.setAt(500,1000,0);step(1)}if(G.me){G.me=null;G.mode='walk';G.sit=0}
+const h=G.MS[0].st[1].go;G.tele(h.x+1,h.z);step(1);G.act();const n=M.cur&&M.cur.n;let g=0;while(M.cur&&g++<30){const s=M.cur.st[M.i];
+if(s.steal){G.tele(110,0);step(60);if(!M.cur)break;const c=M.car0;G.tele(c.p.x+c.fw.z*1.7,c.p.z-c.fw.x*1.7);step(1);G.act();step(120)}
+else if(s.lose){let w=0;while(M.cur&&M.cur.st[M.i]===s&&w++<3000){const X=w%200<100?-300:300;if(G.me)G.me.setAt(X,900,0);else G.tele(X,900);step(1)}}
+else{if(s.car&&!G.me){const c=G.traf.find(c=>!c.off&&c.ag);c.v.set(0,0,0);G.tele(c.p.x+c.fw.z*1.7,c.p.z-c.fw.x*1.7);G.act();step(100)}if(G.me)G.me.setAt(s.go.x,s.go.z,0);else G.tele(s.go.x,s.go.z);step(2)}}out.push([n,!M.cur&&g<30])}
+return out}"""
+COST="""()=>{const r=G.ren;G.cull();r.shadowMap.needsUpdate=true;r.info.autoReset=false;r.info.reset();r.setRenderTarget(null);r.render(G.scene,G.cam);const o=[r.info.render.triangles,r.info.render.calls];r.info.autoReset=true;const t=performance.now();for(let i=0;i<300;i++)G.update(1/60);return{triunghiuri:o[0],apeluri:o[1],ms_logica:+((performance.now()-t)/300).toFixed(2),nan:G.cars.filter(c=>!c.off&&!isFinite(c.p.x+c.q.x)).length}}"""
+# drum lung prin cartiere cu 40 m/s: bucățile trebuie să apară la timp, să se elibereze și să nu se adune
+DRUM="""(P)=>{const S=G.city.stream.stats,T=[];S.maxMs=0;let lipsa=0;const N=P.map(k=>G.nodes[k]);
+for(let i=0;i<N.length-1;i++){const a=N[i],b=N[i+1],L=Math.hypot(b.x-a.x,b.z-a.z),X=(b.x-a.x)/L,Z=(b.z-a.z)/L;for(let s=0;s<L;s+=40/60){const x=a.x+X*s,z=a.z+Z*s,t=performance.now();G.city.update(x,z,X*40,Z*40);T.push(performance.now()-t);for(const c of G.chunks.around(x,z,120))if(!c.near)lipsa++}}
+T.sort((a,b)=>a-b);return{cadre:T.length,p99_ms:+T[T.length*.99|0].toFixed(1),lipsa,bucati:G.chunks.all.length,aproape:S.aproape,departe:S.departe,construite:S.construite,eliberate:S.eliberate,geometrii:G.ren.info.memory.geometries}}"""
+TUR=['univ','romana','victoriei','arc','ban','cra','gar','ber','kog','ero','cot','luj','fav','raz','sept','rah','era','tin','olt','vit','tis','tit','pan','obor','iancu','mos']
+# costul imaginii, traficul și pietonii în câte un punct din fiecare parte a orașului
+LOC="""([x,z])=>{G.tele(x,z);for(let i=0;i<420;i++)G.update(1/30);G.streets({x,z});for(let i=0;i<60;i++)G.update(1/30);let m=[0,0];const r=G.ren;for(let k=0;k<4;k++){G.cam.position.set(x,2.2,z);G.cam.lookAt(x+Math.sin(k*1.57)*9,3,z+Math.cos(k*1.57)*9);G.cam.updateMatrixWorld();G.cull();r.shadowMap.needsUpdate=true;r.info.autoReset=false;r.info.reset();r.setRenderTarget(null);r.render(G.scene,G.cam);m=[Math.max(m[0],r.info.render.triangles),Math.max(m[1],r.info.render.calls)];r.info.autoReset=true}
+return{tri:m[0],apeluri:m[1],trafic:G.traf.filter(c=>!c.off&&Math.hypot(c.p.x-x,c.p.z-z)<270).length,oameni:G.peds.filter(p=>!p.off&&!p.cop).length}}"""
+# un felinar rupt rămâne rupt după ce bucata lui e descărcată și încărcată la loc
+LAMPA="""()=>{const l=G.lamps[40],c=l.c;G.tele(l.x+3,l.z);G.update(1/30);G.city.breakLamp(40);G.tele(l.x+(l.x>0?-1900:1900),l.z);for(let i=0;i<900;i++)G.update(1/30);const plecat=!c.near;G.tele(l.x+3,l.z);G.update(1/30);const m=c.lampSet[0].instanceMatrix.array;return plecat&&!!c.near&&m[l.k*16]===0&&m[l.k*16+5]===0}"""
+# ascunderea după clădiri nu are voie să schimbe imaginea: aceeași scenă, desenată cu și fără ea, trebuie să fie identică
+# (pragul de culoare trece peste ordinea geamurilor transparente la mașinile desenate la grămadă)
+ASCUNS="""(P)=>{const r=G.ren,rt=r.getRenderTarget(),W=320,H=180,t=r.capabilities,out={cadre:0,diferite:0,max:0,ms:0,apeluri_fara:0,apeluri_cu:0,tri_fara:0,tri_cu:0},sf=G.scene,RT=G.target(W,H),a=new Uint8Array(W*H*4),b=new Uint8Array(W*H*4),A=G.cam.aspect;G.cam.aspect=W/H;G.cam.updateProjectionMatrix();
+const shot=(on,o)=>{G.city.horizon.on=on;const t=performance.now();G.cull();if(on)out.ms=Math.max(out.ms,performance.now()-t);r.shadowMap.needsUpdate=true;r.info.autoReset=false;r.info.reset();r.setRenderTarget(RT);r.clear();r.render(sf,G.cam);r.readRenderTargetPixels(RT,0,0,W,H,o);out[on?'apeluri_cu':'apeluri_fara']+=r.info.render.calls;out[on?'tri_cu':'tri_fara']+=r.info.render.triangles;r.info.autoReset=true};
+for(const [x,z,h] of P){G.setTime(h>5?1:0);G.tele(x,z);for(let i=0;i<240;i++)G.update(1/30);for(let k=0;k<4;k++){const y=h||2;G.cam.position.set(G.mp.x,y,G.mp.z);G.cam.up.set(0,1,0);G.cam.lookAt(G.mp.x+Math.sin(k*1.57+.4)*9,y+.6,G.mp.z+Math.cos(k*1.57+.4)*9);G.cam.updateMatrixWorld();G.cull();shot(false,a);shot(true,b);let n=0;for(let i=0;i<a.length;i+=4)if(Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2])>36)n++;out.cadre++;if(n>3){out.diferite++;out.max=Math.max(out.max,n);(out.unde??=[]).push([x,z,k,n])}}}
+G.city.horizon.on=true;G.setTime(0);G.cam.aspect=A;G.cam.updateProjectionMatrix();r.setRenderTarget(rt);return out}"""
+# alegerea automată a calității, pe aparate închipuite: cost(treaptă, scară) = milisecunde pe cadru
+CALITATE="""async()=>{const {Governor}=await import('./quality.js'),run=(start,max,cost,cap,s=240)=>{let q=start,k=1,sch=0,ult=0;const g=new Governor({level:start,max,apply:(a,b)=>{if(a!=q)ult=g?.t||0;q=a;k=b;sch++}});g.choose(-1);let t=0,late=0,n=0;while(t<s*1000){const ms=Math.max(cap,cost(q,k));g.frame(ms);t+=ms;if(t>s*500){n++;if(ms>18)late++}}return{treapta:q,scara:+k.toFixed(2),lente:+(late/n).toFixed(3),schimbari:sch}};
+const lin=(b,p)=>(q,k)=>b[q]*(1-p+p*k*k);return{rapid:run(2,3,lin([2,3,5,8],.7),16.7),telefon_mediu:run(1,2,lin([9,15,24,40],.6),16.7),slab:run(1,2,lin([26,40,70,99],.7),16.7),baterie_30:run(1,2,lin([9,15,24,40],.6),33.4)}}"""
+# personajele: trei trepte, fiecare cu mai puține triunghiuri, toate cu cap
+OAMENI="""()=>G.peds.filter((p,i)=>i<4||p.cop).map(p=>[1,20,60].map(d=>{p.a.lod(d);let n=0;p.a.root.traverse(o=>{if(o.isSkinnedMesh&&o.visible)n+=o.geometry.index.count/3});return n}))"""
+# partidele: garaj, haine, cod, sloturi, coduri stricate; apoi reîncărcarea paginii și progresul din versiunile vechi
+SALVARE=r"""async()=>{const o=[],T=(n,v)=>o.push([n,v]),click=i=>document.getElementById(i).click(),st=n=>{for(let i=0;i<n;i++)G.update(1/30)},w=ms=>new Promise(r=>setTimeout(r,ms)),until=async f=>{for(let i=0;i<150&&!f();i++)await w(200)},txt=()=>document.getElementById('ctext').value;G.pickQ(0);G.gov.auto=false;click('go');st(3);
+const [g,h]=G.PL;G.tele(g.x+.5,g.z);st(2);
+// mașină în garaj
+const c=G.pool.find(c=>!c.sedan&&c!==G.me)||G.pool[0];const e=g.e;c.show();c.repair();c.setColor('#1d3b63');G.lei=1000;G.me=c;G.mode='drive';G.sit=1;c.setAt(g.x,g.z,0);c.own=-1;st(2);G.act();T('in garaj',[G.pf.gar.length,G.me===null,G.mode,G.lei]);
+st(2);G.act();T('panou',document.querySelector('#panel h2')?.textContent);document.querySelector('#panel .i button').click();const mine=G.pool.find(c=>c.own===0);T('scoasa',!!mine&&!mine.off);
+// haine
+G.tele(h.x,h.z);st(2);G.act();document.querySelectorAll('#panel .i button')[1].click();T('haine',[G.pf.su,G.lei]);document.querySelector('#panel .x').click();
+// în mașină, lovită, cu misiune
+mine.setAt(200,20,1);G.me=mine;G.mode='drive';G.sit=1;mine.dmg=.4;G.rep(30);G.mission.resume([1,90]);st(5);G.setTime(2);const A=G.snap();const code=await G.toCode(A);T('cod',code.length);G.save();
+const B=await G.fromCode(code,G.store.rules);T('cod identic',JSON.stringify(A)===JSON.stringify(B));
+T('coduri stricate',(await Promise.all([code.slice(0,-3),code.replace(/.$/,x=>x=='A'?'B':'A'),'MP1-0000xx','',null,'MP0-zzzz{}'].map(x=>G.fromCode(x,G.store.rules)))).every(x=>x===null));
+T('date otravite',JSON.stringify(G.clean({lei:'x',hp:NaN,mi:99,cov:[1,1,-3,'a'],haine:[500],su:7,gar:[{t:1,c:'javascript:',d:9},null],pos:[1e99,null,0],w:77,mis:[99,-1]},G.store.rules)));
+G.pause();T('pauza',[G.run,document.getElementById('menu').hidden,document.getElementById('go').textContent]);
+const t0=G.mp.x;await G.choose(1);T('slot nou',[G.lei,G.mi,G.pf.gar.length,G.pf.su,G.mode,G.me===null]);click('go');st(5);G.lei=77;G.pause();
+await G.choose(0);T('inapoi',[G.lei,G.pf.gar.length,G.pf.su,G.mode,+G.me.p.x.toFixed(0),+G.me.dmg.toFixed(2),G.me.own,G.mission.i,Math.round(G.mission.left),G.pf.rep,G.store.get(1).lei]);
+click('go');st(30);G.pause();
+document.getElementById('scode').click();document.getElementById('cget').click();await until(()=>txt().length>50);T('buton cod',txt().slice(0,4));
+await G.choose(2);document.getElementById('cput').click();await until(()=>G.store.get(2)&&!document.getElementById('go').disabled&&txt()=='');T('adus',[G.lei,G.pf.gar.length,G.store.get(2)?.lei]);
+document.getElementById('sdel').click();document.getElementById('sdel').click();await until(()=>/ștearsă/.test(document.getElementById('sinfo').textContent));T('sters',[G.store.get(2),G.lei]);
+await G.choose(0);click('go');st(10);G.save();return Object.fromEntries(o)}"""
+# metroul: poarta, biletul, drumul până la altă stație, orarul, felurile de stație, blatul, controlorul, amenda și poliția de la ieșire
+METROU="""()=>{const m=G.metro,o={},st=n=>{for(let i=0;i<n;i++)G.update(1/30)},pana=f=>{let i=0;while(!f()&&i++<2400)G.update(1/30);return i<2400},s=G.STATIONS.univ,mers=(n,da,dc)=>{G.yaw=m.yaw(da,dc);G.K.KeyW=1;st(n);G.K.KeyW=0},loc=()=>m.loc(G.mp),sta=d=>pana(()=>m.tr[d].st=='sta'&&m.tr[d].ph>7&&m.tr[d].ph<11);
+m.test_ctl=0;const R0=Math.random;
+G.me=null;G.mode='walk';G.sit=0;G.cars.forEach(c=>{if(!c.off&&Math.hypot(c.p.x-s.x,c.p.z-s.z)<14)c.hide()});G.tele(s.x-s.tx*3.4,s.z-s.tz*3.4);G.yaw=Math.atan2(s.tx,s.tz);st(20);G.lei=50;mers(330,1,0);o.jos=G.mp.y;o.poarta=+loc().a.toFixed(1);G.act();o.bilet=[m.tk,G.lei];mers(120,1,0);o.trecut=loc().a>13.5;
+// urcă pe ușă, din mers, coboară cu E la a doua stație
+sta(1);const D=m.tr[1].doors.find(h=>h.userData.q==-1&&h.userData.s==1&&Math.abs(h.userData.x)<1).userData;m.put(G.mp,38+D.x-.37,2.5);mers(20,0,1);o.urcat=!!m.ride;o.controlor0=m.ctl.st;Math.random=()=>.9;
+o.mers_in_tren=(()=>{const a=m.ride.ra;pana(()=>m.state=='tunel');mers(60,1,0);return m.ride.ra-a})();pana(()=>m.state=='sta'&&m.canLeave());o.la1=m.cur.name;pana(()=>m.state=='tunel');pana(()=>m.canLeave());o.la2=m.cur.name;G.act();o.coborat=!m.ride&&m.on;Math.random=R0;
+// ieșirea la suprafață pierde biletul
+m.put(G.mp,14.2,.6);st(2);mers(300,-1,0);o.sus=G.mp.y;o.afara=!m.on&&!m.tk;
+// ațipit: din Universitate, trenul spre Berceni; capăt de linie
+const jos=(k,a,c)=>{m.reset();const s=G.STATIONS[k];G.tele(s.x,s.z);m.pick=0;G.update(.01);m.on=true;m.put(G.mp,a,c);G.mp.y=-5.6;st(1)};
+jos('univ',38,2.5);m.tk=true;sta(1);G.act();Math.random=()=>.9;pana(()=>m.state=='tunel');const A=m.cur.name;G.act();o.atipit=[A,m.cur.name];pana(()=>!m.ride);o.capat=m.cur.name;Math.random=R0;
+// blat: sare poarta, controlorul cere biletul, nu plătește, iar sus îl așteaptă poliția
+jos('izv',11.6,.6);m.tk=m.blat=false;G.yaw=m.yaw(1,0);G.K.KeyW=1;st(3);G.K.Space=1;st(2);G.K.Space=0;st(25);G.K.KeyW=0;o.blat=[m.blat,loc().a>12.4];
+m.put(G.mp,38,2.5);m.test_ctl=1;sta(1);G.act();G.lei=100;pana(()=>m.canPay());o.cere=m.canPay();G.act();o.amenda=[G.lei,m.tk,m.vina];
+jos('izv',38,2.5);m.tk=false;m.blat=true;sta(1);G.act();G.lei=10;o.cere2=pana(()=>m.canPay());G.act();o.fara_bani=G.lei;pana(()=>m.vina>0);pana(()=>m.canLeave());G.act();m.put(G.mp,1,0);st(1);const w0=G.wanted;mers(40,-1,0);o.politie=[w0,G.wanted];m.test_ctl=0;
+// orarul: din orice stație, trenul ajunge la următoarea după exact 30 s, iar două trenuri nu se calcă pe aceeași linie de peron
+let rau=0;for(const L of G.LINES)L.s.forEach(([k],i)=>{for(const d of [1,-1]){const n=L.s[i+d];if(!n)continue;const a=m.slot(k,d,L).ph,b=m.slot(n[0],d,L).ph;if(Math.abs((((a-b)%60)+60)%60-30)>1e-6)rau++}});for(const d of [1,-1]){const [a,b]=G.LINES.map(L=>m.slot('unirii',d,L).ph);if(Math.abs(Math.abs(a-b)-30)>1e-6)rau++}o.orar_gresit=rau;
+// toate stațiile: feluri, cost, călători, nimeni în stâlpi sau pe șine
+const r=G.ren,F=new Set;o.tri=o.apeluri=0;o.ratacit=0;let urc=0,cob=0;for(const k in G.STATIONS){jos(k,18,1);F.add(m.fel);m.tk=true;for(let t=0;t<1500;t++){const p0=m.people.map(p=>p.st);G.update(1/20);m.people.forEach((p,i)=>{if(p.st=='tren'&&p0[i]!='tren')urc++;if((p0[i]=='tren'||p0[i]=='nu')&&p.st=='merge'&&Math.abs(p.c)>3.3)cob++;if(p.st=='nu'||p.st=='tren')return;if(!isFinite(p.a+p.c)||p.a>61||p.a<-.5)o.ratacit++;for(const q of m.ob)if(q[0]>14&&Math.abs(p.a-q[0])<q[2]&&Math.abs(p.c-q[1])<q[3])o.ratacit++})}
+ for(const e of [1,-1]){G.cam.position.set(G.mp.x,-3.9,G.mp.z);const y=m.yaw(e,0);G.cam.lookAt(G.mp.x+Math.sin(y)*9,-3.9,G.mp.z+Math.cos(y)*9);G.cam.updateMatrixWorld();G.cull();r.shadowMap.needsUpdate=true;r.info.autoReset=false;r.info.reset();r.setRenderTarget(null);r.render(G.scene,G.cam);o.tri=Math.max(o.tri,r.info.render.triangles);o.apeluri=Math.max(o.apeluri,r.info.render.calls);r.info.autoReset=true}}
+o.feluri=F.size;o.urcari=urc;o.coborari=cob;m.reset();G.tele(0,20);st(2);return o}"""
+# magazinele: coșul, plata, plecatul fără plată, clienții, programul, grilajul, alarma și poliția care intră după tine
+PRAV="""()=>{const o={},I=G.inn,W=(a,b)=>{const h=G.hole;return[h.x+h.tx*a-h.tz*b,h.z+h.tz*a+h.tx*b]};let H=12.5;const st=(n,dt=1/30)=>{for(let i=0;i<n;i++){G.update(dt);I.hour=H;if(!G.me)I.update(dt,G.mp,G.time);G.shopWatch(dt)}},go=(k,n=0,b=3)=>{const s=G.shops.filter(s=>s.k==k&&s.w>5).sort((a,b)=>Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z))[n];G.me=null;G.mode='walk';G.sit=0;I.clear();I.hour=H;G.tele(s.x-s.tz*b,s.z+s.tx*b);G.streets(G.mp);I.update(1,G.mp,G.time);return s},la=p=>G.tele(...p),afara=()=>{la(W(G.hole.da,.6));G.shopWatch(0)},R0=Math.random;
+const calm=()=>{while(G.wanted){G.tele(G.mp.x+400,G.mp.z);G.update(3);for(let i=0;i<40&&G.wanted;i++)G.update(1);G.tele(G.mp.x>0?-900:900,0)}},spre=s=>{G.my=Math.atan2(...(q=>{const c=W(0,0),d=W(q.fa,q.fb);return[d[0]-c[0],d[1]-c[1]]})(s))};
+G.setTime(1);calm();
+// coș plătit: marfa dispare de pe raft, banii scad cu suma, viața crește
+go(1);const c=I.cur,s=c.spots[1];la(W(s.a,s.b));spre(s);G.shopWatch(0);G.lei=200;G.hp=30;const it=I.near(G.mp,0)||1;o.eticheta=/^Ia .+ lei[)]$/.test(G.label);G.act();G.act();const sum=G.basket.reduce((a,k)=>a+k.p,0);o.cos=G.basket.length;o.lipsa=I.taken.get(c.id).set.size;la([c.desk.x,c.desk.z]);o.casa=G.label=='Plătește coșul ('+sum+' lei)';G.act();o.platit=G.lei==200-sum&&!G.basket.length&&G.hp>30;
+// fără bani: lasă marfa la casă
+la(W(s.a,s.b));spre(s);G.act();G.lei=0;la([c.desk.x,c.desk.z]);G.act();o.fara_bani=[G.lei,G.basket.length];
+// pleci fără să plătești: vânzătoarea strigă și vine poliția; cu ea ocupată, nu te vede nimeni
+for(const p of G.peds)if(p.sh)I.quit(p);la(W(s.a,s.b));spre(s);G.shopWatch(0);G.act();const L0=G.loot;afara();o.furt=[G.wanted,G.loot>L0];calm();go(1);const c2=I.cur;la(W(s.a,s.b));spre(s);G.shopWatch(0);G.act();const p=G.peds.find(p=>!p.cop&&!p.off);p.sh={t:'coada',n:0,at:0,w:1,i:0};afara();o.furt_ocupata=G.wanted;I.quit(p);
+// clienții: în fiecare fel de magazin cumpără, stau la masă și pleacă, fără să se blocheze
+let vandut=0,blocat=0,stat=0,rau=0;for(let k=0;k<24;k++){H=k==15?17:12.5;go(k,0,7);st(1500,1/15);const q=I.cur;vandut+=q.sold||0;blocat+=q.stuck||0;for(const p of I.clients()){if(p.sh.sit)stat++;const [a,b]=I.loc(p.p);if(!isFinite(a+b)||!p.sh.sit&&I.inside(p.p)&&!I.free(a,b,.2))rau++}}Object.assign(o,{vandut,blocat,stat,rau});
+// închidere cu tine înăuntru, apoi grilajul
+H=12.5;go(8,2);la(W(0,-2.2));H=23.25;st(120);o.astepta=[I.shut,I.inside(G.mp)];la(W(G.hole.da,2.5));st(900);o.inchis=I.shut&&I.clients().every(p=>!I.inside(p.p));G.yaw=Math.atan2(G.hole.tz,-G.hole.tx);G.K.KeyW=1;st(60);o.prin_grilaj=I.inside(G.mp);G.K.KeyW=0;
+calm();go(8,2);G.tele(...W(G.hole.da,.7));o.program=I.program;for(let i=0;i<4;i++){G.breakIn();st(4)}o.alarma=[I.cur.alarm>30,G.wanted>0,I.shut];st(30);G.yaw=Math.atan2(G.hole.tz,-G.hole.tx);G.K.KeyW=1;st(70);G.K.KeyW=0;o.spart=I.inside(G.mp);la([I.cur.desk.x,I.cur.desk.z]);const l=G.lei;o.sertar=G.label;G.act();o.prada=G.lei>l;
+// poliția vine pe ușă, unul păzește afară
+la(W(-G.hole.da*.5,-4.4));let intrat=false,paza=false,zid=false;for(let i=0;i<900&&!(intrat&&paza);i++){st(3);G.hp=100;for(const p of G.peds)if(p.cop&&!p.off){const [a,b]=I.loc(p.p);if(I.inside(p.p))intrat=true;else if(b>0&&b<2&&Math.abs(a-G.hole.da)<1.2&&intrat)paza=true;if(b<-.05&&b>-.3&&Math.abs(a-G.hole.da)>.7&&Math.abs(a)<G.hole.hw)zid=true}}Object.assign(o,{intrat,paza,zid});
+// costul imaginii înăuntru și cât ține construirea
+const r=G.ren;o.tri=o.apeluri=o.ms=0;H=12.5;I.broken.clear();for(let k=0;k<24;k++){if(k==15)continue;go(k,1);const s=I.cur.s,t=performance.now();I.build(s);o.ms=Math.max(o.ms,performance.now()-t);st(4);G.cam.position.set(...(q=>[q[0],1.7,q[1]])(W(0,-G.hole.D+2.4)));G.cam.lookAt(...(q=>[q[0],1.3,q[1]])(W(0,3)));G.cam.updateMatrixWorld();G.cull();r.shadowMap.needsUpdate=true;r.info.autoReset=false;r.info.reset();r.setRenderTarget(null);r.render(G.scene,G.cam);o.tri=Math.max(o.tri,r.info.render.triangles);o.apeluri=Math.max(o.apeluri,r.info.render.calls);r.info.autoReset=true}o.ms=Math.round(o.ms);
+calm();G.setTime(0);G.tele(0,20);I.clear();G.update(1/30);return o}"""
+with sync_playwright() as p:
+    b=p.chromium.launch(args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']);g=b.new_page(viewport={'width':640,'height':400})
+    g.on('pageerror',lambda e:err.append(str(e)))
+    g.on('console',lambda m:err.append(m.text) if m.type=='error' and 'ERR_FAILED' not in m.text and 'PeerJS' not in m.text else None)
+    def rt(r):
+        u=r.request.url
+        if 'three@' in u: r.fulfill(path=N+'three/'+u.split('three@0.160.0/')[1],content_type='text/javascript')
+        elif 'peerjs@' in u: r.fulfill(path=N+'peerjs/dist/peerjs.min.js',content_type='text/javascript')
+        elif 'localhost' in u: r.continue_()
+        else: r.abort()
+    g.route('**/*',rt);g.goto(f'http://localhost:{P}/index.html',timeout=90000);g.wait_for_function('window.G',timeout=150000);g.evaluate('G.pickQ(3)')
+    m=g.evaluate(MIS);c=g.evaluate(COST);loc={k:g.evaluate(LOC,v) for k,v in {'Centru':[0,20],'Unirii':[-10,-440],'Militari':[1700,20],'Titan':[-1330,-200],'Berceni':[-200,-1330],'Bucureștii Noi':[1300,1250]}.items()};asc=g.evaluate(ASCUNS,[[0,20,0],[-10,-440,0],[235,300,0],[1700,20,0],[-1330,-200,0],[650,900,0],[200,560,14],[-450,480,0],[540,-480,45]]);cal=g.evaluate(CALITATE);om=g.evaluate(OAMENI);lampa=g.evaluate(LAMPA);drum=g.evaluate(DRUM,TUR);trepte={k:g.evaluate('k=>{G.pickQ(k);return('+LOC+')([0,20])}',k) for k in range(4)};g.evaluate("()=>{G.tele(0,20);for(let i=0;i<60;i++)G.update(1/30)}");g.wait_for_timeout(1500);g.screenshot(path=SHOT,timeout=120000)
+    # același motor pe o hartă sintetică de peste zece ori mai mare decât orașul inițial
+    h=b.new_page(viewport={'width':320,'height':200});h.on('pageerror',lambda e:err.append(str(e)));h.add_init_script('self.MP_ZECE=1');h.route('**/*',rt);h.goto(f'http://localhost:{P}/index.html',timeout=90000);h.wait_for_function('window.G',timeout=150000);h.evaluate('G.pickQ(3)');zece=h.evaluate(DRUM,['iancu','col','t5_0','t5_5','t12_5','t12_10','t18_10','t18_15','t5_15'])
+    c3=b.new_context(viewport={'width':320,'height':200});q=c3.new_page();q.on('pageerror',lambda e:err.append(str(e)));q.route('**/*',rt);U=f'http://localhost:{P}/index.html';q.goto(U,timeout=90000);q.wait_for_function('window.G',timeout=150000);sv=q.evaluate(SALVARE)
+    q.reload();q.wait_for_function('window.G',timeout=150000);sv['reincarcat']=q.evaluate('[G.lei,G.pf.gar.length,G.pf.su,G.mode,+G.me.dmg.toFixed(2),G.mission.i]')
+    q.evaluate("()=>{const k=Object.keys(localStorage);localStorage.clear();localStorage.setItem('mp_lei','333');localStorage.setItem('mp_mi','2');localStorage.setItem('mp_cov','[1,4]');Object.defineProperty(self,'onpagehide',{value:null})}");q.reload();q.wait_for_function('window.G',timeout=150000);sv['vechi']=q.evaluate('[G.lei,G.mi,G.cov.got()]');mag=g.evaluate('''()=>{const s=G.shops.filter(s=>s.k==1).sort((a,b)=>Math.hypot(a.x,a.z)-Math.hypot(b.x,b.z))[0],nx=-s.tz,nz=s.tx;G.me=null;G.mode='walk';G.sit=0;G.tele(s.x+nx*3,s.z+nz*3);G.inn.update(1,G.mp,0);const h=G.hole,go=(a,b0)=>{G.tele(h.x+h.tx*a-h.tz*b0,h.z+h.tz*a+h.tx*b0);G.yaw=Math.atan2(h.tz,-h.tx);G.K.KeyW=1;for(let i=0;i<60;i++)G.update(1/30);G.K.KeyW=0;return G.inn.inside(G.mp)};const zid=go(-h.da*.5,1.6),usa=go(h.da,1.6),d=G.inn.cur.desk;G.tele(d.x,d.z);G.update(.03);G.lei=200;G.hp=40;G.act();return{magazine:G.shops.length,prin_zid:zid,prin_usa:usa,lei:G.lei,viata:Math.round(G.hp)}}''');prav=g.evaluate(PRAV);met=g.evaluate(METROU);b.close()
+sok=sv['in garaj']==[1,True,'walk',850] and sv['scoasa'] and sv['haine'][0]==1 and sv['cod']<600 and sv['cod identic'] and sv['coduri stricate'] and sv['slot nou']==[50,0,0,0,'walk',True] and sv['inapoi']==[730,1,1,'drive',200,.4,0,1,90,30,77] and sv['adus']==[730,1,730] and sv['sters']==[None,50] and sv['reincarcat']==[730,1,1,'drive',.4,1] and sv['vechi']==[333,2,[1,4]]
+ok=all(x[1] for x in m) and not err and c['nan']==0 and c['triunghiuri']<2.5e6 and lampa
+ok=ok and all(v['tri']<2.5e6 and v['apeluri']<900 and v['trafic']>3 and v['oameni']>3 for v in loc.values()) and all(d['lipsa']<=10 and d['p99_ms']<12 and d['aproape']<40 and d['geometrii']<500 and d['eliberate']>200 for d in (drum,zece))
+ok=ok and asc['diferite']==0 and asc['ms']<6 and asc['apeluri_cu']<asc['apeluri_fara']*.8 and all(a>b*2 and b>c*3 and c>300 for a,b,c in om) and trepte[0]['tri']<trepte[3]['tri']*.6
+ok=ok and cal['rapid']['treapta']==3 and cal['telefon_mediu']['treapta']==1 and cal['telefon_mediu']['lente']<.05 and cal['slab']['treapta']==0 and cal['slab']['schimbari']<25 and cal['baterie_30']['treapta']==1 and cal['baterie_30']['scara']==1
+ok=ok and sok
+ok=ok and mag['magazine']>1000 and not mag['prin_zid'] and mag['prin_usa'] and mag['lei']==192 and mag['viata']>=62
+ok=ok and met['jos']<-5 and 11.5<met['poarta']<12.4 and met['bilet']==[True,45] and met['trecut'] and met['urcat'] and met['mers_in_tren']>2 and [met['la1'],met['la2']]==['Unirii','Tineretului'] and met['coborat'] and met['sus']==0 and met['afara'] and met['atipit']==['Unirii','Viilor'] and met['capat']=='Berceni'
+ok=ok and met['blat']==[True,True] and met['cere'] and met['amenda']==[40,True,0] and met['cere2'] and met['fara_bani']==10 and met['politie'][0]==0 and met['politie'][1]>0 and met['orar_gresit']==0 and met['feluri']==6 and met['ratacit']==0 and met['urcari']>30 and met['coborari']>30 and met['tri']<2.5e6 and met['apeluri']<900
+ok=ok and prav['eticheta'] and prav['cos']==2 and prav['lipsa']==2 and prav['casa'] and prav['platit'] and prav['fara_bani']==[0,0] and prav['furt'][0]>0 and prav['furt'][1] and prav['furt_ocupata']==0 and prav['vandut']>25 and prav['blocat']<=1 and prav['stat']>3 and prav['rau']==0
+ok=ok and prav['astepta']==[False,True] and prav['inchis'] and not prav['prin_grilaj'] and prav['program']=='10–20' and prav['alarma']==[True,True,False] and prav['spart'] and prav['sertar']=='Golește casa' and prav['prada'] and prav['intrat'] and prav['paza'] and not prav['zid'] and prav['tri']<2.5e6 and prav['apeluri']<900
+print(json.dumps({'ok':ok,'pravalii':prav,'metrou':met,'magazine':mag,'misiuni':m,'cost':c,'locuri':loc,'salvare':sv,'ascundere':asc,'calitate':cal,'oameni_triunghiuri':om,'trepte':trepte,'felinar':lampa,'drum':drum,'drum_x10':zece,'erori':err[:5]},ensure_ascii=False,indent=1));sys.exit(0 if ok else 1)

@@ -1,0 +1,29 @@
+# Robotul joacă tot jocul, ca un jucător. Rulare: python3 robot.py.txt <folderul jocului> [încercări pe misiune]
+import sys,threading,http.server,json,os
+from playwright.sync_api import sync_playwright
+D=sys.argv[1];N='/tmp/mp-npm/node_modules/';TRY=int(sys.argv[2]) if len(sys.argv)>2 else 6
+class H(http.server.SimpleHTTPRequestHandler):
+    def __init__(s,*a,**k): super().__init__(*a,directory=D,**k)
+    def log_message(s,*a): pass
+H.extensions_map['.js']='text/javascript'
+S=http.server.ThreadingHTTPServer(('127.0.0.1',0),H);threading.Thread(target=S.serve_forever,daemon=True).start();P=S.server_address[1];err=[]
+TUR=['romana','victoriei','gar','cra','ban','pip','bar','col','obor','pan','gran','rep','tis','vit','olt','brc','era','rah','sept','raz','fav','val','pac','luj','cot','ero','kog','unirii','ros','mos','iancu','dorob']
+def rt(r):
+    u=r.request.url
+    if 'three@' in u: r.fulfill(path=N+'three/'+u.split('three@0.160.0/')[1],content_type='text/javascript')
+    elif 'peerjs@' in u: r.fulfill(path=N+'peerjs/dist/peerjs.min.js',content_type='text/javascript')
+    elif 'localhost' in u: r.continue_()
+    else: r.abort()
+with sync_playwright() as p:
+    b=p.chromium.launch(args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']);g=b.new_page(viewport={'width':160,'height':100})
+    g.on('pageerror',lambda e:err.append(str(e)));g.on('console',lambda m:err.append(m.text) if m.type=='error' and 'ERR_FAILED' not in m.text and 'PeerJS' not in m.text else None)
+    g.route('**/*',rt);g.goto(f'http://localhost:{P}/index.html',timeout=90000);g.wait_for_function('window.G',timeout=150000);g.evaluate(open(os.path.join(D,'tools/robot.js.txt')).read()+";document.getElementById('go').click();self.bot=new Robot;0")
+    mis=[]
+    for i in range(g.evaluate('G.MS.length')):
+        for k in range(TRY):
+            o=g.evaluate('bot.mission()');o['incercare']=k+1;mis.append(o);print(json.dumps(o,ensure_ascii=False),file=sys.stderr,flush=True)
+            if o['ok']: break
+        else: g.evaluate('i=>{G.skip(i+1)}',i)
+    tur=g.evaluate('k=>bot.tour(k)',TUR);rep=g.evaluate('bot.report()');b.close()
+ok=not err and sum(o['ok'] for o in mis)==len({o['misiune'] for o in mis}) and tur['ajuns']>=len(TUR)-1 and len(rep['blocaje'])<=3 and rep['logica_p99']<8 and rep['imagine']['tri']<2.5e6 and rep['imagine']['apeluri']<900 and rep['geometrii']<900
+print(json.dumps({'ok':ok,'misiuni':mis,'tur':tur,**rep,'erori':err[:5]},ensure_ascii=False,indent=1));sys.exit(0 if ok else 1)

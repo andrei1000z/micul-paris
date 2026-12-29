@@ -1,0 +1,45 @@
+# Test cu doi jucători, în două pagini. Rulare: python3 test2.py.txt <folderul jocului> [captura.png]
+# Camera comună e înlocuită cu una locală (BroadcastChannel), deci verifică jocul, nu rețeaua.
+import sys,threading,http.server,json
+from playwright.sync_api import sync_playwright
+D=sys.argv[1];N='/tmp/mp-npm/node_modules/';SHOT=sys.argv[2] if len(sys.argv)>2 else '/tmp/mp2.png'
+class H(http.server.SimpleHTTPRequestHandler):
+    def __init__(s,*a,**k): super().__init__(*a,directory=D,**k)
+    def log_message(s,*a): pass
+H.extensions_map['.js']='text/javascript'
+S=http.server.ThreadingHTTPServer(('127.0.0.1',0),H);threading.Thread(target=S.serve_forever,daemon=True).start();P=S.server_address[1];err=[]
+ROOM="""(()=>{const id='p'+Math.random().toString(36).slice(2),bc=new BroadcastChannel('mp'),M=new Map,L=[],all=()=>[...M].map(([peer,presence])=>({peer,presence,sameTab:peer===id,kind:'viewer'}));M.set(id,{});
+bc.onmessage=e=>{M.set(e.data.i,e.data.p);for(const f of L)f({peers:all(),left:[]})};
+self.claude={use:async()=>({presence:async p=>{M.set(id,p);bc.postMessage({i:id,p})},onPeers:f=>{L.push(f);f({peers:all(),left:[]})}})}})()"""
+def rt(r):
+    u=r.request.url
+    if 'three@' in u: r.fulfill(path=N+'three/'+u.split('three@0.160.0/')[1],content_type='text/javascript')
+    elif 'localhost' in u: r.continue_()
+    else: r.abort()
+# pagina A stă pe loc sau conduce; pagina B o privește
+VEDE="""()=>{const n=G.link.net;n.update(.016);const o=n.list()[0];let far=0,full=0;for(const c of G.cars)if(c.net&&!c.off)c.g.visible?full++:far++;const men=[];G.scene.traverse(q=>{if(q.isSkinnedMesh&&q.visible&&q.parent){let v=1,p=q;while(p){v=v&&p.visible;p=p.parent}if(v&&q.name=='far')men.push(1)}});return{list:n.list().length,x:o?.x,z:o?.z,masina_intreaga:full,masina_departe:far,in_multime:G.flock.body.map(b=>b.count)}}"""
+with sync_playwright() as p:
+    b=p.chromium.launch(args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows']);c=b.new_context(viewport={'width':320,'height':200});c.add_init_script(ROOM);c.route('**/*',rt);W=[]
+    for n in 'AB':
+        g=c.new_page();g.on('pageerror',lambda e:err.append(str(e)));g.goto(f'http://localhost:{P}/index.html',timeout=90000);g.wait_for_function('window.G',timeout=200000);g.evaluate("n=>{document.getElementById('nm').value=n;document.getElementById('go').click();G.pickQ(0);G.gov.auto=false}",n);W.append(g)
+    A,B=W;pt=A.evaluate("()=>{const o=G.at('univ','bat',60,2.2),q=G.at('univ','bat',66,2.2),r=G.at('univ','bat',150,-6);return[o,q,r]}")
+    A.evaluate("o=>G.tele(o.x,o.z)",pt[1]);B.evaluate("([o,q])=>{G.tele(o.x,o.z);G.yaw=Math.atan2(q.x-o.x,q.z-o.z)}",pt[:2]);
+    def sync(n=4):
+        for _ in range(n):
+            A.bring_to_front();A.wait_for_timeout(1500);B.bring_to_front();B.wait_for_timeout(1500)
+    sync();aproape=B.evaluate(VEDE);B.set_viewport_size({'width':640,'height':400});B.wait_for_timeout(3000);B.screenshot(path=SHOT,timeout=120000);B.set_viewport_size({'width':320,'height':200})
+    # A urcă într-o mașină, întâi lângă B, apoi la 90 m
+    A.evaluate("o=>{const c=G.traf.find(c=>!c.off);c.ag=null;c.setAt(o.x,o.z,0);G.me=c;G.mode='drive';G.sit=1;c.used=1}",pt[1]);sync();langa=B.evaluate(VEDE)
+    A.evaluate("o=>G.me.setAt(o.x,o.z,0)",pt[2]);sync();departe=B.evaluate(VEDE)
+    # metroul: același orar la amândoi; A merge cu trenul, iar B, de pe peron, îl vede în trenul lui
+    JOS="k=>{const m=G.metro,s=G.STATIONS[k];G.me=null;G.link.lastCar=null;G.mode='walk';G.sit=0;m.reset();G.tele(s.x,s.z);m.pick=0;G.update(.01);m.on=true;m.tk=true;m.put(G.mp,38,2.5);G.mp.y=-5.6}"
+    A.evaluate(JOS,'univ');B.evaluate(JOS,'unirii');sync(1);CEAS="()=>{const e=((G.metro.clk-Date.now()/1000)%60+90)%60-30;return e}"
+    A.bring_to_front();A.wait_for_timeout(1200);ca=A.evaluate(CEAS);B.bring_to_front();B.wait_for_timeout(1200);cb=B.evaluate(CEAS)
+    A.bring_to_front();A.wait_for_function("()=>{const m=G.metro;if(!m.ride){if(m.near(G.mp))m.board(G.mp)}return m.ride&&m.cur.k=='unirii'}",timeout=120000);A.wait_for_timeout(400)
+    B.bring_to_front();B.wait_for_function("()=>{const q=G.metro.tr[1];return q.li==0&&q.st=='sta'}",timeout=60000);B.wait_for_timeout(700)
+    metrou=B.evaluate("()=>{const m=G.metro,p=G.link.net.list()[0].loc,l=m.loc(p);return{y:p.y,a:l.a-m.tr[1].A,c:l.c,st:m.tr[1].st}}");metrou['ceas']=[ca,cb]
+    b.close()
+d=lambda v,q:((v['x']-q['x'])**2+(v['z']-q['z'])**2)**.5 if v['x'] is not None else 1e9
+ok=abs(metrou['ceas'][0]-metrou['ceas'][1])<1.2 and metrou['y']<-5 and abs(metrou['a'])<23 and 3.3<metrou['c']<6.6
+ok=ok and not err and aproape['list']==1 and d(aproape,pt[1])<2 and langa['masina_intreaga']==1 and langa['masina_departe']==0 and departe['masina_departe']==1 and departe['masina_intreaga']==0
+print(json.dumps({'ok':ok,'aproape':aproape,'langa':langa,'departe':departe,'metrou':metrou,'erori':err[:5]},ensure_ascii=False,indent=1));sys.exit(0 if ok else 1)
